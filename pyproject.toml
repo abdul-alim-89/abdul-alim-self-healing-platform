@@ -1,0 +1,14 @@
+[project]
+name = "self-healing-platform"
+version = "0.1.0"
+description = "Self-Healing Software Engineering Platform"
+requires-python = ">=3.11"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-ra"
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"

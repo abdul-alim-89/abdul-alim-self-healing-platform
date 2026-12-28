@@ -1,0 +1,12 @@
+diff --git a/demo_app/shoplite.py b/demo_app/shoplite.py
+--- a/demo_app/shoplite.py
++++ b/demo_app/shoplite.py
+@@ -69,7 +69,7 @@ class ShopLiteService:
+             items.append(OrderItem(sku, quantity, money(unit_price)))
+ 
+         subtotal = money(sum((item.line_total for item in items), Decimal("0")))
+-        discount_amount = money(subtotal * discount_pct / Decimal("100"))
++        discount_amount = money(subtotal * discount_rate / Decimal("100"))
+         total = money(subtotal - discount_amount)
+ 
+         with self._lock:
