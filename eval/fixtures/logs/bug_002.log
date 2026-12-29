@@ -1,0 +1,25 @@
+============================= test session starts ==============================
+platform linux -- Python 3.10.12, pytest-8.3.5, pluggy-1.7.0 -- /home/deq/Downloads/self-healing-platform/.venv/bin/python
+cachedir: .pytest_cache
+rootdir: /home/deq/Downloads/self-healing-platform
+configfile: pyproject.toml
+collecting ... collected 1 item
+
+tests/test_shoplite.py::test_create_order_calculates_subtotal_discount_and_total FAILED [100%]
+
+=================================== FAILURES ===================================
+___________ test_create_order_calculates_subtotal_discount_and_total ___________
+
+service = <demo_app.shoplite.ShopLiteService object at 0x75a2145305e0>
+
+    def test_create_order_calculates_subtotal_discount_and_total(service):
+        order = service.create_order(valid_payload())
+>       assert order.subtotal == Decimal("25.00")
+E       AssertionError: assert Decimal('26.00') == Decimal('25.00')
+E        +  where Decimal('26.00') = Order(order_id=1, customer_name='Amina', items=(OrderItem(sku='BOOK-01', quantity=2, unit_price=Decimal('12.50')),), discount_pct=Decimal('10'), subtotal=Decimal('26.00'), discount_amount=Decimal('2.60'), total=Decimal('23.40'), status='created').subtotal
+E        +  and   Decimal('25.00') = Decimal('25.00')
+
+tests/test_shoplite.py:23: AssertionError
+=========================== short test summary info ============================
+FAILED tests/test_shoplite.py::test_create_order_calculates_subtotal_discount_and_total
+============================== 1 failed in 0.02s ===============================

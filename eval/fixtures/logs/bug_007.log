@@ -1,0 +1,24 @@
+============================= test session starts ==============================
+platform linux -- Python 3.10.12, pytest-8.3.5, pluggy-1.7.0 -- /home/deq/Downloads/self-healing-platform/.venv/bin/python
+cachedir: .pytest_cache
+rootdir: /home/deq/Downloads/self-healing-platform
+configfile: pyproject.toml
+collecting ... collected 1 item
+
+tests/test_shoplite.py::test_create_order_rejects_discount_outside_range FAILED [100%]
+
+=================================== FAILURES ===================================
+_______________ test_create_order_rejects_discount_outside_range _______________
+
+service = <demo_app.shoplite.ShopLiteService object at 0x7c80991045e0>
+
+    def test_create_order_rejects_discount_outside_range(service):
+        payload = valid_payload()
+        payload["discount_pct"] = "101"
+>       with pytest.raises(ValueError, match="between 0 and 100"):
+E       Failed: DID NOT RAISE <class 'ValueError'>
+
+tests/test_shoplite.py:65: Failed
+=========================== short test summary info ============================
+FAILED tests/test_shoplite.py::test_create_order_rejects_discount_outside_range
+============================== 1 failed in 0.03s ===============================

@@ -1,0 +1,24 @@
+============================= test session starts ==============================
+platform linux -- Python 3.10.12, pytest-8.3.5, pluggy-1.7.0 -- /home/deq/Downloads/self-healing-platform/.venv/bin/python
+cachedir: .pytest_cache
+rootdir: /home/deq/Downloads/self-healing-platform
+configfile: pyproject.toml
+collecting ... collected 1 item
+
+tests/test_shoplite.py::test_create_order_rejects_empty_items FAILED     [100%]
+
+=================================== FAILURES ===================================
+____________________ test_create_order_rejects_empty_items _____________________
+
+service = <demo_app.shoplite.ShopLiteService object at 0x728e16d305e0>
+
+    def test_create_order_rejects_empty_items(service):
+        payload = valid_payload()
+        payload["items"] = []
+>       with pytest.raises(ValueError, match="non-empty"):
+E       Failed: DID NOT RAISE <class 'ValueError'>
+
+tests/test_shoplite.py:44: Failed
+=========================== short test summary info ============================
+FAILED tests/test_shoplite.py::test_create_order_rejects_empty_items - Failed...
+============================== 1 failed in 0.02s ===============================
