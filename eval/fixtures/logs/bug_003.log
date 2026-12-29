@@ -1,0 +1,24 @@
+============================= test session starts ==============================
+platform linux -- Python 3.10.12, pytest-8.3.5, pluggy-1.7.0 -- /home/deq/Downloads/self-healing-platform/.venv/bin/python
+cachedir: .pytest_cache
+rootdir: /home/deq/Downloads/self-healing-platform
+configfile: pyproject.toml
+collecting ... collected 1 item
+
+tests/test_shoplite.py::test_create_order_rejects_missing_customer FAILED [100%]
+
+=================================== FAILURES ===================================
+__________________ test_create_order_rejects_missing_customer __________________
+
+service = <demo_app.shoplite.ShopLiteService object at 0x7f6565e245e0>
+
+    def test_create_order_rejects_missing_customer(service):
+        payload = valid_payload()
+        payload["customer_name"] = " "
+>       with pytest.raises(ValueError, match="customer_name"):
+E       Failed: DID NOT RAISE <class 'ValueError'>
+
+tests/test_shoplite.py:37: Failed
+=========================== short test summary info ============================
+FAILED tests/test_shoplite.py::test_create_order_rejects_missing_customer - F...
+============================== 1 failed in 0.02s ===============================

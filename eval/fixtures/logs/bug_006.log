@@ -1,0 +1,24 @@
+============================= test session starts ==============================
+platform linux -- Python 3.10.12, pytest-8.3.5, pluggy-1.7.0 -- /home/deq/Downloads/self-healing-platform/.venv/bin/python
+cachedir: .pytest_cache
+rootdir: /home/deq/Downloads/self-healing-platform
+configfile: pyproject.toml
+collecting ... collected 1 item
+
+tests/test_shoplite.py::test_create_order_rejects_negative_unit_price FAILED [100%]
+
+=================================== FAILURES ===================================
+________________ test_create_order_rejects_negative_unit_price _________________
+
+service = <demo_app.shoplite.ShopLiteService object at 0x733be4eb45e0>
+
+    def test_create_order_rejects_negative_unit_price(service):
+        payload = valid_payload()
+        payload["items"][0]["unit_price"] = "-1"
+>       with pytest.raises(ValueError, match="cannot be negative"):
+E       Failed: DID NOT RAISE <class 'ValueError'>
+
+tests/test_shoplite.py:58: Failed
+=========================== short test summary info ============================
+FAILED tests/test_shoplite.py::test_create_order_rejects_negative_unit_price
+============================== 1 failed in 0.02s ===============================

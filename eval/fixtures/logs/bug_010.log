@@ -1,0 +1,32 @@
+============================= test session starts ==============================
+platform linux -- Python 3.10.12, pytest-8.3.5, pluggy-1.7.0 -- /home/deq/Downloads/self-healing-platform/.venv/bin/python
+cachedir: .pytest_cache
+rootdir: /home/deq/Downloads/self-healing-platform
+configfile: pyproject.toml
+collecting ... collected 1 item
+
+tests/test_shoplite.py::test_get_invoice_contains_expected_amounts FAILED [100%]
+
+=================================== FAILURES ===================================
+__________________ test_get_invoice_contains_expected_amounts __________________
+
+service = <demo_app.shoplite.ShopLiteService object at 0x7003509645e0>
+
+    def test_get_invoice_contains_expected_amounts(service):
+        order = service.create_order(valid_payload())
+        invoice = service.get_invoice(order.order_id)
+        assert invoice["invoice_id"] == order.order_id
+        assert invoice["subtotal"] == "25.00"
+        assert invoice["discount_pct"] == "10"
+        assert invoice["discount_amount"] == "2.50"
+        assert invoice["total"] == "22.50"
+>       assert invoice["status"] == "issued"
+E       AssertionError: assert 'pending' == 'issued'
+E
+E         - issued
+E         + pending
+
+tests/test_shoplite.py:87: AssertionError
+=========================== short test summary info ============================
+FAILED tests/test_shoplite.py::test_get_invoice_contains_expected_amounts - A...
+============================== 1 failed in 0.02s ===============================

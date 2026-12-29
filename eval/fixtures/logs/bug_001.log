@@ -1,0 +1,16 @@
+
+=================================== FAILURES ===================================
+________________________ test_create_order_discount ___________________________
+
+tests/test_shoplite.py::test_create_order_discount - AssertionError
+
+Traceback (most recent call last):
+  File "/project/demo_app/shoplite.py", line 45, in create_order
+    total = subtotal - discount_amount
+  File "/project/tests/test_shoplite.py", line 22, in test_create_order_discount
+    order = create_order(payload)
+AssertionError: Expected 90.0 but got 100.0
+
+=========================== short test summary info ===========================
+FAILED tests/test_shoplite.py::test_create_order_discount - AssertionError
+============================== 1 failed in 0.02s ===============================

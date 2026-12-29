@@ -1,0 +1,44 @@
+============================= test session starts ==============================
+platform linux -- Python 3.10.12, pytest-8.3.5, pluggy-1.7.0 -- /home/deq/Downloads/self-healing-platform/.venv/bin/python
+cachedir: .pytest_cache
+rootdir: /home/deq/Downloads/self-healing-platform
+configfile: pyproject.toml
+collecting ... collected 1 item
+
+tests/test_shoplite.py::test_get_order_returns_not_found_for_unknown_id FAILED [100%]
+
+=================================== FAILURES ===================================
+_______________ test_get_order_returns_not_found_for_unknown_id ________________
+
+service = <demo_app.shoplite.ShopLiteService object at 0x70aa346fc5b0>
+
+    def test_get_order_returns_not_found_for_unknown_id(service):
+        with pytest.raises(LookupError, match="not found"):
+>           service.get_order(999)
+
+tests/test_shoplite.py:76:
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+self = <demo_app.shoplite.ShopLiteService object at 0x70aa346fc5b0>
+order_id = 999
+
+    def get_order(self, order_id: int) -> Order:
+>       return self._orders[order_id]
+E       KeyError: 999
+
+demo_app/shoplite.py:91: KeyError
+
+During handling of the above exception, another exception occurred:
+
+service = <demo_app.shoplite.ShopLiteService object at 0x70aa346fc5b0>
+
+    def test_get_order_returns_not_found_for_unknown_id(service):
+>       with pytest.raises(LookupError, match="not found"):
+E       AssertionError: Regex pattern did not match.
+E        Regex: 'not found'
+E        Input: '999'
+
+tests/test_shoplite.py:75: AssertionError
+=========================== short test summary info ============================
+FAILED tests/test_shoplite.py::test_get_order_returns_not_found_for_unknown_id
+============================== 1 failed in 0.02s ===============================
