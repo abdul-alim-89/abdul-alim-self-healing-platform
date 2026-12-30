@@ -1,0 +1,286 @@
+
+from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy.orm import Session
+
+from app.database import get_db
+from app.auth.ci import verify_ci_token
+from app.models import Failure
+from app.schemas.failures import FailureCreateRequest
+from app.services.failures import ingest_failure
+from typing import Annotated
+
+from fastapi import Query
+from app.auth.dependencies import require_roles
+from app.models import User
+from app.schemas.failures import FailureListResponse, FailureSummaryResponse
+from app.services.failures import list_failures
+from app.schemas.failures import FailureDetailResponse
+from app.services.failures import get_failure
+from uuid import uuid4
+
+from fastapi import Header
+from sqlalchemy.exc import IntegrityError
+
+from app.schemas.investigations import InvestigationAcceptedResponse
+from app.services.investigations import create_investigation
+from app.services.jobs import (
+    create_job,
+    get_job_by_idempotency_key,
+)
+from app.tasks import investigate_failure
+from app.models import Investigation
+
+router = APIRouter(prefix="/failures", tags=["Failures"])
+
+
+@router.post(
+    "",
+    status_code=status.HTTP_201_CREATED,
+)
+def create_failure(
+    request: FailureCreateRequest,
+    db: Session = Depends(get_db),
+    _: None = Depends(verify_ci_token),
+):
+    try:
+        failure: Failure = ingest_failure(
+            db=db,
+            repo=request.repo,
+            commit_sha=request.commit_sha,
+            test_name=request.test_name,
+            log=request.log,
+            duration_ms=request.duration_ms,
+        )
+
+        return {
+            "failure_id": str(failure.id),
+            "status": failure.status,
+            "seen_count": failure.seen_count,
+        }
+
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=str(exc),
+        )
+
+
+@router.get(
+    "",
+    response_model=FailureListResponse,
+)
+def get_failures(
+    status_filter: str | None = Query(
+    default=None,
+    alias="status",
+    pattern=(
+        "^(new|investigating|waiting_approval|"
+        "pr_opened|merged|rejected|not_fixable|duplicate)$"
+    ),
+),
+    repo: str | None = Query(default=None, max_length=255),
+    page: Annotated[int, Query(ge=1)] = 1,
+    page_size: Annotated[int, Query(ge=1, le=100)] = 20,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles("developer")),
+):
+    failures, total = list_failures(
+        db=db,
+        status_filter=status_filter,
+        repo=repo,
+        page=page,
+        page_size=page_size,
+    )
+
+    items = [
+        FailureSummaryResponse(
+            id=str(failure.id),
+            repo=failure.repo,
+            commit_sha=failure.commit_sha,
+            fingerprint=failure.fingerprint,
+            error_type=failure.error_type,
+            file=failure.file,
+            line=failure.line,
+            status=failure.status,
+            seen_count=failure.seen_count,
+            created_at=failure.created_at.isoformat(),
+        )
+        for failure in failures
+    ]
+
+    return FailureListResponse(
+        items=items,
+        total=total,
+        page=page,
+        page_size=page_size,
+    )
+
+@router.get(
+    "/{failure_id}",
+    response_model=FailureDetailResponse,
+)
+def get_failure_detail(
+    failure_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles("developer")),
+):
+    failure = get_failure(
+        db=db,
+        failure_id=failure_id,
+    )
+
+    if failure is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Failure not found.",
+        )
+
+    return FailureDetailResponse(
+        id=str(failure.id),
+        repo=failure.repo,
+        commit_sha=failure.commit_sha,
+        fingerprint=failure.fingerprint,
+        error_type=failure.error_type,
+        file=failure.file,
+        line=failure.line,
+        status=failure.status,
+        seen_count=failure.seen_count,
+        created_at=failure.created_at.isoformat(),
+        error_message="Failure details are not yet available.",
+        evidence={},
+        history=[],
+    )
+
+@router.post(
+    "/{failure_id}/investigate",
+    response_model=InvestigationAcceptedResponse,
+    status_code=status.HTTP_202_ACCEPTED,
+)
+def start_investigation(
+    failure_id: int,
+    idempotency_key: Annotated[
+        str,
+        Header(alias="Idempotency-Key", min_length=1, max_length=255),
+    ],
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles("developer")),
+):
+    # 1. Check whether this request was already processed
+    existing_job = get_job_by_idempotency_key(
+        db,
+        idempotency_key,
+    )
+
+    if existing_job is not None:
+        existing_investigation = db.get(
+            Investigation,
+            existing_job.investigation_id,
+        )
+
+        if (
+            existing_investigation is None
+            or existing_investigation.failure_id != failure_id
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Idempotency key is already used by another request.",
+            )
+
+        return InvestigationAcceptedResponse(
+            failure_id=failure_id,
+            job_id=existing_job.id,
+            status=existing_job.status,
+        )
+
+    # 2. Verify failure exists
+    failure = db.get(Failure, failure_id)
+
+    if failure is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Failure not found.",
+        )
+
+    # 3. Create investigation and job in one transaction
+    celery_task_id = str(uuid4())
+
+    try:
+        investigation = create_investigation(
+            db,
+            failure_id,
+        )
+
+        job = create_job(
+            db=db,
+            celery_task_id=celery_task_id,
+            investigation_id=investigation.id,
+            idempotency_key=idempotency_key,
+        )
+
+        db.commit()
+        db.refresh(job)
+
+    except IntegrityError:
+        db.rollback()
+
+        # Another concurrent request may have created this key.
+        existing_job = get_job_by_idempotency_key(
+            db,
+            idempotency_key,
+        )
+
+        if existing_job is None:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Could not create investigation job.",
+            )
+
+        existing_investigation = db.get(
+            Investigation,
+            existing_job.investigation_id,
+        )
+
+        if (
+            existing_investigation is None
+            or existing_investigation.failure_id != failure_id
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Idempotency key is already used by another request.",
+            )
+
+        return InvestigationAcceptedResponse(
+            failure_id=failure_id,
+            job_id=existing_job.id,
+            status=existing_job.status,
+        )
+
+    except Exception:
+        db.rollback()
+        raise
+
+    # 4. Dispatch background task after database commit
+    try:
+        investigate_failure.apply_async(
+            args=[job.id],
+            task_id=celery_task_id,
+        )
+
+    except Exception:
+        job.status = "failed"
+        job.message = "Failed to dispatch investigation task"
+
+        investigation.status = "failed"
+        db.commit()
+
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Investigation job could not be dispatched.",
+        )
+
+    # 5. Return HTTP 202
+    return InvestigationAcceptedResponse(
+        failure_id=failure_id,
+        job_id=job.id,
+        status="pending",
+    )
