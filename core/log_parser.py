@@ -31,6 +31,8 @@ def parse_log_text(log_text: str) -> Failure:
 
     lines = log_text.splitlines()
 
+    print(lines)
+
     test_name = None
     file_path = None
     line_number = None

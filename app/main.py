@@ -1,0 +1,33 @@
+from fastapi import FastAPI
+from app.middleware.request_id import request_id_middleware
+from app.logging_config import setup_logging
+from app.api.v1.auth import router as auth_router
+from app.api.v1.failures import router as failures_router
+from app.api.v1.jobs import router as jobs_router
+
+setup_logging()
+
+app = FastAPI(
+    title="Self-Healing Software Engineering Platform",
+    description="API for failure investigation and automated patch validation.",
+    version="0.2.0",
+)
+
+app.middleware("http")(request_id_middleware)
+
+@app.get("/health", tags=["Health"])
+def health_check():
+    return {
+        "status": "healthy",
+        "service": "self-healing-platform",
+    }
+
+app.include_router(auth_router, prefix="/api/v1")
+app.include_router(
+    failures_router,
+    prefix="/api/v1",
+)
+app.include_router(
+    jobs_router,
+    prefix="/api/v1",
+)
