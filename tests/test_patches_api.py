@@ -386,3 +386,160 @@ def test_completed_job_returns_actual_test_result(
 
     assert response.status_code == 202
     assert response.json()["status"] == "passed"
+
+def setup_decision_patch(mock_db, test_status="passed"):
+    patch = MagicMock(
+        id=1,
+        investigation_id=10,
+        diff_hash="a" * 64,
+        tests_after={"status": test_status},
+    )
+
+    investigation = MagicMock(
+        id=10,
+        failure_id=20,
+    )
+
+    failure = MagicMock(
+        id=20,
+        status="waiting_approval",
+    )
+
+    mock_db.get.side_effect = [
+        patch,
+        investigation,
+        failure,
+    ]
+
+    mock_db.query.return_value.filter.return_value.first.return_value = None
+
+    return patch, investigation, failure
+
+
+def test_reviewer_can_approve_patch(
+    reviewer_client,
+    mock_db,
+):
+    _, _, failure = setup_decision_patch(mock_db)
+
+    response = reviewer_client.post(
+        "/api/v1/patches/1/decision",
+        json={
+            "decision": "approve",
+            "comment": "Patch reviewed and approved.",
+        },
+    )
+
+    assert response.status_code == 201
+    assert response.json()["decision"] == "approve"
+    assert response.json()["reviewer_id"] == "2"
+    assert response.json()["status"] == "waiting_approval"
+    assert response.json()["comment"] == "Patch reviewed and approved."
+
+    mock_db.add.assert_called_once()
+    mock_db.commit.assert_called_once()
+    assert failure.status == "waiting_approval"
+
+
+def test_reviewer_can_reject_patch(
+    reviewer_client,
+    mock_db,
+):
+    _, _, failure = setup_decision_patch(mock_db)
+
+    response = reviewer_client.post(
+        "/api/v1/patches/1/decision",
+        json={
+            "decision": "reject",
+            "comment": "Patch introduces a regression.",
+        },
+    )
+
+    assert response.status_code == 201
+    assert response.json()["decision"] == "reject"
+    assert response.json()["status"] == "rejected"
+    assert response.json()["comment"] == "Patch introduces a regression."
+
+    mock_db.add.assert_called_once()
+    mock_db.commit.assert_called_once()
+    assert failure.status == "rejected"
+
+
+def test_developer_cannot_decide_patch(
+    developer_client,
+):
+    response = developer_client.post(
+        "/api/v1/patches/1/decision",
+        json={"decision": "approve"},
+    )
+
+    assert response.status_code == 403
+
+
+def test_unauthenticated_user_cannot_decide_patch(client):
+    response = client.post(
+        "/api/v1/patches/1/decision",
+        json={"decision": "approve"},
+    )
+
+    assert response.status_code == 401
+
+
+def test_decision_returns_404_for_missing_patch(
+    reviewer_client,
+    mock_db,
+):
+    mock_db.get.return_value = None
+
+    response = reviewer_client.post(
+        "/api/v1/patches/999/decision",
+        json={"decision": "approve"},
+    )
+
+    assert response.status_code == 404
+    assert response.json()["detail"] == "Patch not found."
+
+
+def test_decision_rejected_when_patch_tests_failed(
+    reviewer_client,
+    mock_db,
+):
+    setup_decision_patch(mock_db, test_status="failed")
+
+    response = reviewer_client.post(
+        "/api/v1/patches/1/decision",
+        json={"decision": "approve"},
+    )
+
+    assert response.status_code == 409
+    mock_db.add.assert_not_called()
+
+
+def test_decision_returns_409_when_already_decided(
+    reviewer_client,
+    mock_db,
+):
+    setup_decision_patch(mock_db)
+
+    mock_db.query.return_value.filter.return_value.first.return_value = (
+        MagicMock(decision="approve")
+    )
+
+    response = reviewer_client.post(
+        "/api/v1/patches/1/decision",
+        json={"decision": "reject"},
+    )
+
+    assert response.status_code == 409
+    mock_db.add.assert_not_called()
+
+
+def test_decision_returns_422_for_invalid_decision(
+    reviewer_client,
+):
+    response = reviewer_client.post(
+        "/api/v1/patches/1/decision",
+        json={"decision": "maybe"},
+    )
+
+    assert response.status_code == 422
