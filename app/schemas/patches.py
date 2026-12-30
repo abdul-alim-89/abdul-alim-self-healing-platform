@@ -1,10 +1,10 @@
+
 from typing import Literal
 
 from pydantic import BaseModel, Field
 
 
 class PatchTestRequest(BaseModel):
-    patch_id: str = Field(min_length=1)
     base_commit_sha: str = Field(
         min_length=7,
         max_length=40,
@@ -17,6 +17,10 @@ class PatchTestResponse(BaseModel):
     status: Literal["queued", "running", "passed", "failed", "rejected"]
     job_id: str | None = None
     message: str
+    exit_code: int | None = None
+    stdout: str | None = None
+    stderr: str | None = None
+    duration_seconds: float | None = None
 
 
 class PatchDecisionRequest(BaseModel):

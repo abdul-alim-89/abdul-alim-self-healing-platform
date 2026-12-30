@@ -1,5 +1,9 @@
 from app.celery_app import celery_app
+from pathlib import Path
+import hashlib
 
+from app.models import Patch as PatchModel
+from app.services.patches import test_patch
 
 @celery_app.task(name="app.tasks.health_check")
 def health_check():
@@ -84,6 +88,92 @@ def investigate_failure(self, job_id: int):
             if investigation is not None:
                 investigation.status = "failed"
 
+            db.commit()
+
+        raise
+
+    finally:
+        db.close()
+
+@celery_app.task(
+    bind=True,
+    name="app.tasks.test_patch_task",
+)
+def test_patch_task(self, job_id: int, patch_id: int):
+    db = SessionLocal()
+
+    try:
+        job = db.get(Job, job_id)
+
+        if job is None:
+            raise ValueError(f"Job {job_id} not found")
+
+        patch_record = db.get(PatchModel, patch_id)
+
+        if patch_record is None:
+            raise ValueError(f"Patch {patch_id} not found")
+
+        job.status = "running"
+        job.progress = 10
+        job.message = "Patch testing started"
+        db.commit()
+
+        # Verify stored patch diff integrity.
+        actual_hash = hashlib.sha256(
+            patch_record.diff.encode("utf-8")
+        ).hexdigest()
+
+        if actual_hash != patch_record.diff_hash:
+            raise ValueError("Patch diff integrity check failed")
+
+        project_root = str(Path(__file__).resolve().parents[1])
+
+        job.progress = 30
+        job.message = "Executing patch in sandbox"
+        db.commit()
+
+        patch_record, result = test_patch(
+            db=db,
+            patch_id=patch_id,
+            project_root=project_root,
+        )
+
+        if patch_record is None or result is None:
+            raise ValueError("Patch or its related failure data not found")
+
+        patch_record.tests_after = {
+            "status": "passed" if result.passed else "failed",
+            "exit_code": result.exit_code,
+            "stdout": result.stdout,
+            "stderr": result.stderr,
+            "duration_seconds": result.duration_seconds,
+        }
+
+        job.status = "completed"
+        job.progress = 100
+        job.message = (
+            "Patch tests passed"
+            if result.passed
+            else "Patch tests failed"
+        )
+
+        db.commit()
+
+        return {
+            "job_id": job.id,
+            "patch_id": patch_id,
+            "status": "passed" if result.passed else "failed",
+        }
+
+    except Exception:
+        db.rollback()
+
+        job = db.get(Job, job_id)
+
+        if job is not None:
+            job.status = "failed"
+            job.progress = 100
+            job.message = "Patch testing failed"
             db.commit()
 
         raise

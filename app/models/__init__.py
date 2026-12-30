@@ -4,4 +4,5 @@ from app.models.failure import Failure
 from app.models.test_run import TestRun
 from app.models.investigation import Investigation
 from app.models.job import Job
-__all__ = ["User", "RefreshToken", "Failure", "TestRun", "Investigation", "Job"]
+from app.models.patch import Patch
+__all__ = ["User", "RefreshToken", "Failure", "TestRun", "Investigation", "Job", "Patch"]
