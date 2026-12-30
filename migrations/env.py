@@ -3,7 +3,7 @@ import os
 # from sqlalchemy import engine_from_config
 from sqlalchemy import pool, create_engine
 from app.database import Base
-from app.models import User, RefreshToken, failure, investigation, job, patch, approval
+from app.models import User, RefreshToken, failure, investigation, job, patch, approval, code_chunk
 
 from alembic import context
 from dotenv import load_dotenv
