@@ -6,6 +6,7 @@ from app.api.v1.failures import router as failures_router
 from app.api.v1.jobs import router as jobs_router
 from app.api.v1.patches import router as patches_router
 from app.api.v1.search import router as search_router
+from app.api.v1.stats import router as stats_router
 
 setup_logging()
 
@@ -39,5 +40,9 @@ app.include_router(
 )
 app.include_router(
     search_router,
+    prefix="/api/v1",
+)
+app.include_router(
+    stats_router,
     prefix="/api/v1",
 )
