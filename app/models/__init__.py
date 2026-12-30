@@ -5,4 +5,5 @@ from app.models.test_run import TestRun
 from app.models.investigation import Investigation
 from app.models.job import Job
 from app.models.patch import Patch
-__all__ = ["User", "RefreshToken", "Failure", "TestRun", "Investigation", "Job", "Patch"]
+from app.models.approval import Approval
+__all__ = ["User", "RefreshToken", "Failure", "TestRun", "Investigation", "Job", "Patch", "Approval"]

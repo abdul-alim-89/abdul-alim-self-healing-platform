@@ -21,6 +21,8 @@ from app.services.jobs import (
     get_job_by_idempotency_key,
 )
 from app.tasks import test_patch_task
+from app.services.approvals import create_approval
+from app.schemas.patches import PatchDecisionRequest, PatchDecisionResponse
 
 
 router = APIRouter(prefix="/patches", tags=["Patches"])
@@ -171,4 +173,97 @@ def start_patch_test(
         status="queued",
         job_id=str(job.id),
         message="Patch testing job queued successfully.",
+    )
+
+@router.post(
+    "/{patch_id}/decision",
+    response_model=PatchDecisionResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def decide_patch(
+    patch_id: int,
+    request: PatchDecisionRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles("reviewer")),
+):
+    # 1. Fetch patch
+    patch_record = db.get(Patch, patch_id)
+
+    if patch_record is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Patch not found.",
+        )
+
+    # 2. Verify patch testing
+    tests_after = patch_record.tests_after or {}
+
+    if tests_after.get("status") != "passed":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Only patches with passed tests can be approved or rejected.",
+        )
+
+    # 3. Fetch investigation
+    investigation = db.get(
+        Investigation,
+        patch_record.investigation_id,
+    )
+
+    if investigation is None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Patch investigation not found.",
+        )
+
+    # 4. Fetch related failure
+    failure = db.get(Failure, investigation.failure_id)
+
+    if failure is None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Related failure not found.",
+        )
+
+    # 5. Prevent duplicate decisions
+    from app.models import Approval
+
+    existing_approval = (
+        db.query(Approval)
+        .filter(Approval.patch_id == patch_id)
+        .first()
+    )
+
+    if existing_approval is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="A decision already exists for this patch.",
+        )
+
+    # 6. Save approval decision
+    try:
+        approval = create_approval(
+            db=db,
+            patch=patch_record,
+            reviewer_id=current_user.id,
+            decision=request.decision,
+            reason=request.comment or None,
+        )
+
+        if request.decision == "reject":
+            failure.status = "rejected"
+
+        db.commit()
+        db.refresh(approval)
+
+    except Exception:
+        db.rollback()
+        raise
+
+    return PatchDecisionResponse(
+        patch_id=str(patch_id),
+        decision=approval.decision,
+        reviewer_id=str(current_user.id),
+        status=failure.status,
+        comment=approval.reason or "",
     )
