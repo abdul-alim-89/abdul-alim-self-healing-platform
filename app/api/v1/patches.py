@@ -23,7 +23,7 @@ from app.services.jobs import (
 from app.tasks import test_patch_task
 from app.services.approvals import create_approval
 from app.schemas.patches import PatchDecisionRequest, PatchDecisionResponse
-
+from app.services.failure_states import transition_failure_status
 
 router = APIRouter(prefix="/patches", tags=["Patches"])
 
@@ -251,7 +251,10 @@ def decide_patch(
         )
 
         if request.decision == "reject":
-            failure.status = "rejected"
+            transition_failure_status(
+            failure,
+            "rejected",
+        )
 
         db.commit()
         db.refresh(approval)
