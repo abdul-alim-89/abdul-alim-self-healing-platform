@@ -33,7 +33,7 @@ jobs:
           COMMIT_SHA: ${{ github.event.workflow_run.head_sha }}
           REPOSITORY: ${{ github.event.workflow_run.repository.full_name }}
         run: |
-          python - <<'PY'
+          python3 - <<'PY'
           import json
           import os
           import urllib.request
