@@ -49,3 +49,18 @@ def create_investigation(
     db.flush()
 
     return investigation
+
+def get_investigations_for_failure(
+    db: Session,
+    failure_id: int,
+) -> list[Investigation]:
+    statement = (
+        select(Investigation)
+        .where(Investigation.failure_id == failure_id)
+        .order_by(
+            Investigation.created_at.asc(),
+            Investigation.id.asc(),
+        )
+    )
+
+    return list(db.scalars(statement).all())
