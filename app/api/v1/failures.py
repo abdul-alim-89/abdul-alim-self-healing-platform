@@ -22,7 +22,10 @@ from fastapi import Header
 from sqlalchemy.exc import IntegrityError
 
 from app.schemas.investigations import InvestigationAcceptedResponse
-from app.services.investigations import create_investigation
+from app.services.investigations import (
+    create_investigation,
+    get_investigations_for_failure,
+)
 from app.services.jobs import (
     create_job,
     get_job_by_idempotency_key,
@@ -135,20 +138,54 @@ def get_failure_detail(
             detail="Failure not found.",
         )
 
+    investigations = get_investigations_for_failure(
+        db=db,
+        failure_id=failure_id,
+    )
+
+    latest_investigation = (
+        investigations[-1] if investigations else None
+    )
+
+    evidence = (
+        latest_investigation.evidence or {}
+        if latest_investigation
+        else {}
+    )
+
+    error_message = (
+        latest_investigation.cause
+        if latest_investigation and latest_investigation.cause
+        else "No error message was stored for this failure."
+    )
+
+    history = [
+        {
+            "id": str(investigation.id),
+            "status": investigation.status,
+            "message": (
+                investigation.cause
+                or f"Investigation category: {investigation.category}"
+            ),
+            "created_at": investigation.created_at.isoformat(),
+        }
+        for investigation in investigations
+    ]
+
     return FailureDetailResponse(
         id=str(failure.id),
         repo=failure.repo,
         commit_sha=failure.commit_sha,
         fingerprint=failure.fingerprint,
         error_type=failure.error_type,
-        file=failure.file,
+        file_path=failure.file,
         line=failure.line,
         status=failure.status,
         seen_count=failure.seen_count,
         created_at=failure.created_at.isoformat(),
-        error_message="Failure details are not yet available.",
-        evidence={},
-        history=[],
+        error_message=error_message,
+        evidence=evidence,
+        history=history,
     )
 
 @router.post(
