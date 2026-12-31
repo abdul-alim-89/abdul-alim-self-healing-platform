@@ -7,4 +7,5 @@ from app.models.job import Job
 from app.models.patch import Patch
 from app.models.approval import Approval
 from app.models.code_chunk import CodeChunk
-__all__ = ["User", "RefreshToken", "Failure", "TestRun", "Investigation", "Job", "Patch", "Approval", "CodeChunk"]
+from app.models.audit_log import AuditLog
+__all__ = ["User", "RefreshToken", "Failure", "TestRun", "Investigation", "Job", "Patch", "Approval", "CodeChunk", "AuditLog"]
