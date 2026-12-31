@@ -1,9 +1,13 @@
-from app.celery_app import celery_app
-from pathlib import Path
-import hashlib
 
-from app.models import Patch as PatchModel
+import hashlib
+from pathlib import Path
+
+from app.celery_app import celery_app
+from app.database import SessionLocal
+from app.models import Failure, Investigation, Job, Patch as PatchModel
+from app.services.failure_states import transition_failure_status
 from app.services.patches import test_patch
+
 
 @celery_app.task(name="app.tasks.health_check")
 def health_check():
@@ -11,9 +15,6 @@ def health_check():
         "status": "success",
         "message": "Celery worker is running",
     }
-
-from app.database import SessionLocal
-from app.models import Job, Investigation
 
 
 @celery_app.task(
@@ -39,7 +40,27 @@ def investigate_failure(self, job_id: int):
                 f"Investigation for job {job_id} not found"
             )
 
-        # Step 1: Mark job as running
+        failure = db.get(
+            Failure,
+            investigation.failure_id,
+        )
+
+        if failure is None:
+            raise ValueError(
+                f"Failure for investigation {investigation.id} not found"
+            )
+
+        if failure.status == "new":
+            transition_failure_status(
+                failure,
+                "investigating",
+            )
+        elif failure.status != "investigating":
+            raise ValueError(
+                f"Cannot investigate failure with status: {failure.status}"
+            )
+
+        # Step 1: Mark job and investigation as running.
         job.status = "running"
         job.progress = 10
         job.message = "Investigation started"
@@ -49,9 +70,9 @@ def investigate_failure(self, job_id: int):
 
         db.commit()
 
-        # Step 2: Complete the initial rule-based investigation
+        # Step 2: Complete the initial rule-based investigation.
         investigation.evidence = {
-            **investigation.evidence,
+            **(investigation.evidence or {}),
             "classification": investigation.category,
             "analysis_type": "rule_based",
         }
@@ -94,6 +115,7 @@ def investigate_failure(self, job_id: int):
 
     finally:
         db.close()
+
 
 @celery_app.task(
     bind=True,
@@ -139,7 +161,33 @@ def test_patch_task(self, job_id: int, patch_id: int):
         )
 
         if patch_record is None or result is None:
-            raise ValueError("Patch or its related failure data not found")
+            raise ValueError(
+                "Patch or its related failure data not found"
+            )
+
+        # Only move the failure to waiting_approval
+        # when the patch tests pass.
+        if result.passed:
+            investigation = db.get(
+                Investigation,
+                patch_record.investigation_id,
+            )
+
+            if investigation is None:
+                raise ValueError("Patch investigation not found")
+
+            failure = db.get(
+                Failure,
+                investigation.failure_id,
+            )
+
+            if failure is None:
+                raise ValueError("Related failure not found")
+
+            transition_failure_status(
+                failure,
+                "waiting_approval",
+            )
 
         patch_record.tests_after = {
             "status": "passed" if result.passed else "failed",

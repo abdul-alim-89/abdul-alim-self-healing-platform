@@ -31,9 +31,20 @@ def setup_task_data(db):
 
     patch = MagicMock(
         id=1,
+        investigation_id=10,
         diff="diff --git a/example.py b/example.py\n",
         diff_hash="",
         tests_after=None,
+    )
+
+    investigation = MagicMock(
+        id=10,
+        failure_id=20,
+    )
+
+    failure = MagicMock(
+        id=20,
+        status="investigating",
     )
 
     def get_side_effect(model, record_id):
@@ -43,9 +54,19 @@ def setup_task_data(db):
         if model.__name__ == "Patch":
             return patch
 
+        if model.__name__ == "Investigation":
+            return investigation
+
+        if model.__name__ == "Failure":
+            return failure
+
         return None
 
     db.get.side_effect = get_side_effect
+
+    # Keep existing return values unchanged.
+    db.test_investigation = investigation
+    db.test_failure = failure
 
     return job, patch
 
@@ -95,6 +116,7 @@ def test_patch_task_passed(mock_task_db, monkeypatch):
     assert job.progress == 100
 
     assert mock_task_db.commit.call_count == 3
+    assert mock_task_db.test_failure.status == "waiting_approval"
 
 
 def test_patch_task_pytest_failed(mock_task_db, monkeypatch):
@@ -130,6 +152,7 @@ def test_patch_task_pytest_failed(mock_task_db, monkeypatch):
     # Sandbox execution completed even though pytest failed.
     assert job.status == "completed"
     assert job.progress == 100
+    assert mock_task_db.test_failure.status == "investigating"
 
 
 def test_patch_task_rejects_modified_diff(
