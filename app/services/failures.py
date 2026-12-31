@@ -6,8 +6,9 @@ from sqlalchemy.orm import Session
 from core.log_parser import parse_log_text
 from core.fingerprint import generate_fingerprint
 from sqlalchemy import select
-from app.models import Failure, TestRun
-
+from datetime import date, datetime, time, timezone
+from sqlalchemy import func, select
+from app.models import Failure, TestRun, Investigation
 
 def ingest_failure(
     db: Session,
@@ -73,36 +74,68 @@ def list_failures(
     db: Session,
     status_filter: str | None = None,
     repo: str | None = None,
+    category: str | None = None,
+    date_from: date | None = None,
+    date_to: date | None = None,
     page: int = 1,
     page_size: int = 20,
 ) -> tuple[list[Failure], int]:
-    try:
-        query = select(Failure)
-        count_query = select(func.count()).select_from(Failure)
 
-        if status_filter:
-            query = query.where(Failure.status == status_filter)
-            count_query = count_query.where(Failure.status == status_filter)
+    query = select(Failure)
+    count_query = select(func.count(func.distinct(Failure.id))).select_from(
+        Failure
+    )
 
-        if repo:
-            query = query.where(Failure.repo == repo)
-            count_query = count_query.where(Failure.repo == repo)
+    if status_filter:
+        query = query.where(Failure.status == status_filter)
+        count_query = count_query.where(Failure.status == status_filter)
 
-        total = db.scalar(count_query) or 0
+    if repo:
+        query = query.where(Failure.repo == repo)
+        count_query = count_query.where(Failure.repo == repo)
 
-        query = (
-            query
-            .order_by(Failure.created_at.desc(), Failure.id.desc())
-            .offset((page - 1) * page_size)
-            .limit(page_size)
+    if category:
+        query = query.join(
+            Investigation,
+            Investigation.failure_id == Failure.id,
+        ).where(Investigation.category == category)
+
+        count_query = count_query.join(
+            Investigation,
+            Investigation.failure_id == Failure.id,
+        ).where(Investigation.category == category)
+
+    if date_from:
+        start_datetime = datetime.combine(
+            date_from,
+            time.min,
+            tzinfo=timezone.utc,
         )
+        query = query.where(Failure.created_at >= start_datetime)
+        count_query = count_query.where(Failure.created_at >= start_datetime)
 
-        failures = list(db.scalars(query).all())
+    if date_to:
+        end_datetime = datetime.combine(
+            date_to,
+            time.max,
+            tzinfo=timezone.utc,
+        )
+        query = query.where(Failure.created_at <= end_datetime)
+        count_query = count_query.where(Failure.created_at <= end_datetime)
 
-        return failures, total
+    total = db.scalar(count_query) or 0
 
-    except Exception:
-        raise
+    query = (
+        query
+        .distinct()
+        .order_by(Failure.created_at.desc(), Failure.id.desc())
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+    )
+
+    failures = list(db.scalars(query).all())
+
+    return failures, total
     
 def get_failure(
     db: Session,

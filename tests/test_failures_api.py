@@ -179,3 +179,66 @@ def test_get_failure_detail_forbidden(client, monkeypatch):
     response = client.get("/api/v1/failures/1")
 
     assert response.status_code == 403
+
+
+def test_get_failures_with_filters(developer_client, monkeypatch):
+    from app.api.v1 import failures
+
+    expected_failure = SimpleNamespace(
+        id=1,
+        repo="owner/repo",
+        commit_sha="abcdef1234567",
+        fingerprint="a" * 64,
+        error_type="ValueError",
+        file="app/example.py",
+        line=20,
+        status="new",
+        seen_count=2,
+        created_at=datetime.now(timezone.utc),
+    )
+
+    captured = {}
+
+    def fake_list_failures(**kwargs):
+        captured.update(kwargs)
+        return [expected_failure], 1
+
+    monkeypatch.setattr(
+        failures,
+        "list_failures",
+        fake_list_failures,
+    )
+
+    response = developer_client.get(
+        "/api/v1/failures",
+        params={
+            "category": "validation",
+            "date_from": "2026-12-01",
+            "date_to": "2026-12-31",
+            "status": "new",
+            "repo": "owner/repo",
+            "page": 1,
+            "page_size": 10,
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.json()["total"] == 1
+    assert len(response.json()["items"]) == 1
+    assert captured["category"] == "validation"
+    assert captured["date_from"].isoformat() == "2026-12-01"
+    assert captured["date_to"].isoformat() == "2026-12-31"
+    assert captured["status_filter"] == "new"
+    assert captured["repo"] == "owner/repo"
+
+
+def test_get_failures_invalid_date_range(developer_client):
+    response = developer_client.get(
+        "/api/v1/failures",
+        params={
+            "date_from": "2026-12-31",
+            "date_to": "2026-12-01",
+        },
+    )
+
+    assert response.status_code == 422

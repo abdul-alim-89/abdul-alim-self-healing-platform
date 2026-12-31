@@ -32,6 +32,7 @@ from app.services.jobs import (
 )
 from app.tasks import investigate_failure
 from app.models import Investigation
+from datetime import date
 
 router = APIRouter(prefix="/failures", tags=["Failures"])
 
@@ -74,23 +75,35 @@ def create_failure(
 )
 def get_failures(
     status_filter: str | None = Query(
-    default=None,
-    alias="status",
-    pattern=(
-        "^(new|investigating|waiting_approval|"
-        "pr_opened|merged|rejected|not_fixable|duplicate)$"
+        default=None,
+        alias="status",
+        pattern=(
+            "^(new|investigating|waiting_approval|"
+            "pr_opened|merged|rejected|not_fixable|duplicate)$"
+        ),
     ),
-),
     repo: str | None = Query(default=None, max_length=255),
+    category: str | None = Query(default=None, max_length=100),
+    date_from: date | None = Query(default=None),
+    date_to: date | None = Query(default=None),
     page: Annotated[int, Query(ge=1)] = 1,
     page_size: Annotated[int, Query(ge=1, le=100)] = 20,
     db: Session = Depends(get_db),
     current_user: User = Depends(require_roles("developer")),
 ):
+    if date_from and date_to and date_from > date_to:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="date_from cannot be later than date_to.",
+        )
+
     failures, total = list_failures(
         db=db,
         status_filter=status_filter,
         repo=repo,
+        category=category,
+        date_from=date_from,
+        date_to=date_to,
         page=page,
         page_size=page_size,
     )
