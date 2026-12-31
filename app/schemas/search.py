@@ -14,9 +14,21 @@ class CodeChunkSearchResult(BaseModel):
     text: str
 
 
+class PastFixSearchResult(BaseModel):
+    id: int
+    repo: str
+    commit_sha: str
+    diff_hash: str
+    diff: str
+    risk: str
+    cause: str | None = None
+
+
 class CodeSearchResponse(BaseModel):
     items: list[CodeChunkSearchResult]
+    fixes: list[PastFixSearchResult]
     total: int
+    fixes_total: int
     page: int
     page_size: int
 

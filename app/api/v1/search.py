@@ -4,7 +4,10 @@ from sqlalchemy.orm import Session
 from app.auth.dependencies import require_roles
 from app.database import get_db
 from app.schemas.search import CodeSearchResponse
-from app.services.search import search_code_chunks
+from app.services.search import (
+    search_code_chunks,
+    search_past_fixes,
+)
 
 
 router = APIRouter(
@@ -25,10 +28,27 @@ def search_code(
     db: Session = Depends(get_db),
     current_user=Depends(require_roles("developer")),
 ):
-    return search_code_chunks(
+    code_results = search_code_chunks(
         db=db,
         query=q,
         repo=repo,
         page=page,
         page_size=page_size,
     )
+
+    fix_results = search_past_fixes(
+        db=db,
+        query=q,
+        repo=repo,
+        page=page,
+        page_size=page_size,
+    )
+
+    return {
+        "items": code_results["items"],
+        "fixes": fix_results["items"],
+        "total": code_results["total"],
+        "fixes_total": fix_results["total"],
+        "page": page,
+        "page_size": page_size,
+    }

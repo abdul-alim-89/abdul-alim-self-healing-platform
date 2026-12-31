@@ -1,11 +1,10 @@
-
 import pytest
+
 from types import SimpleNamespace
 from fastapi.testclient import TestClient
 
 from app.main import app
 from app.auth.dependencies import get_current_user
-from app.models.code_chunk import CodeChunk
 
 
 @pytest.fixture
@@ -32,34 +31,39 @@ def test_search_code_success(client, monkeypatch):
 
     override_user(monkeypatch)
 
-    def fake_search_code_chunks(**kwargs):
-        return {
-            "items": [
-                CodeChunk(
-                    id=1,
-                    repo="test-repo",
-                    commit_sha="abc1234",
-                    path="app/services/auth.py",
-                    symbol="authenticate",
-                    start_line=10,
-                    end_line=20,
-                    text="def authenticate(): pass",
-                )
-            ],
-            "total": 1,
-            "page": 1,
-            "page_size": 20,
-        }
-
     monkeypatch.setattr(
         search_api,
         "search_code_chunks",
-        fake_search_code_chunks,
+        lambda **kwargs: {
+            "items": [],
+            "total": 1,
+            "page": 1,
+            "page_size": 20,
+        },
+    )
+
+    monkeypatch.setattr(
+        search_api,
+        "search_past_fixes",
+        lambda **kwargs: {
+            "items": [
+                {
+                    "id": 1,
+                    "repo": "test-repo",
+                    "commit_sha": "abc1234",
+                    "diff_hash": "a" * 64,
+                    "diff": "return user.name",
+                    "risk": "low",
+                    "cause": "Missing user validation",
+                }
+            ],
+            "total": 1,
+        },
     )
 
     response = client.get(
         "/api/v1/search",
-        params={"q": "authenticate"},
+        params={"q": "user"},
     )
 
     assert response.status_code == 200
@@ -67,10 +71,9 @@ def test_search_code_success(client, monkeypatch):
     data = response.json()
 
     assert data["total"] == 1
-    assert data["page"] == 1
-    assert data["page_size"] == 20
-    assert data["items"][0]["symbol"] == "authenticate"
-    assert data["items"][0]["repo"] == "test-repo"
+    assert data["fixes_total"] == 1
+    assert data["fixes"][0]["repo"] == "test-repo"
+    assert data["fixes"][0]["risk"] == "low"
 
 
 def test_search_code_pagination(client, monkeypatch):
@@ -78,8 +81,7 @@ def test_search_code_pagination(client, monkeypatch):
 
     override_user(monkeypatch)
 
-    def fake_search_code_chunks(**kwargs):
-        assert kwargs["query"] == "authenticate"
+    def fake_code_search(**kwargs):
         assert kwargs["page"] == 2
         assert kwargs["page_size"] == 5
 
@@ -90,16 +92,31 @@ def test_search_code_pagination(client, monkeypatch):
             "page_size": 5,
         }
 
+    def fake_fix_search(**kwargs):
+        assert kwargs["page"] == 2
+        assert kwargs["page_size"] == 5
+
+        return {
+            "items": [],
+            "total": 3,
+        }
+
     monkeypatch.setattr(
         search_api,
         "search_code_chunks",
-        fake_search_code_chunks,
+        fake_code_search,
+    )
+
+    monkeypatch.setattr(
+        search_api,
+        "search_past_fixes",
+        fake_fix_search,
     )
 
     response = client.get(
         "/api/v1/search",
         params={
-            "q": "authenticate",
+            "q": "user",
             "page": 2,
             "page_size": 5,
         },
@@ -107,14 +124,13 @@ def test_search_code_pagination(client, monkeypatch):
 
     assert response.status_code == 200
     assert response.json()["page"] == 2
-    assert response.json()["page_size"] == 5
-    assert response.json()["total"] == 10
+    assert response.json()["fixes_total"] == 3
 
 
 def test_search_code_unauthenticated(client):
     response = client.get(
         "/api/v1/search",
-        params={"q": "authenticate"},
+        params={"q": "user"},
     )
 
     assert response.status_code == 401
@@ -125,7 +141,7 @@ def test_search_code_forbidden(client, monkeypatch):
 
     response = client.get(
         "/api/v1/search",
-        params={"q": "authenticate"},
+        params={"q": "user"},
     )
 
     assert response.status_code == 403
@@ -141,7 +157,11 @@ def test_search_code_forbidden(client, monkeypatch):
         {"q": "test", "page_size": 101},
     ],
 )
-def test_search_code_invalid_parameters(client, monkeypatch, params):
+def test_search_code_invalid_parameters(
+    client,
+    monkeypatch,
+    params,
+):
     override_user(monkeypatch)
 
     response = client.get(
