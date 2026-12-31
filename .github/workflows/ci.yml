@@ -33,4 +33,19 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
       - name: Run tests
-        run: python -m pytest
+        id: pytest
+        run: |
+          set +e
+          python -m pytest -v > pytest.log 2>&1
+          test_status=$?
+          cat pytest.log
+          exit $test_status
+
+      - name: Upload test failure log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pytest-failure-log
+          path: pytest.log
+          if-no-files-found: ignore
+          retention-days: 7
