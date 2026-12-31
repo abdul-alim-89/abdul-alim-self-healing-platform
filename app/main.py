@@ -8,6 +8,7 @@ from app.api.v1.patches import router as patches_router
 from app.api.v1.search import router as search_router
 from app.api.v1.stats import router as stats_router
 from app.api.v1.audit import router as audit_router
+from app.api.v1.webhooks import router as webhooks_router
 
 setup_logging()
 
@@ -49,5 +50,9 @@ app.include_router(
 )
 app.include_router(
     audit_router,
+    prefix="/api/v1",
+)
+app.include_router(
+    webhooks_router,
     prefix="/api/v1",
 )
