@@ -152,7 +152,7 @@ def test_investigation_creates_job_and_dispatches_task(
         "status": "pending",
     }
 
-    mock_db.commit.assert_called_once()
+    assert mock_db.commit.call_count == 2
     dispatch_mock.assert_called_once()
 
 def test_duplicate_idempotency_key_returns_existing_job(

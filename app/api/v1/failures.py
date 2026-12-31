@@ -33,6 +33,11 @@ from app.services.jobs import (
 from app.tasks import investigate_failure
 from app.models import Investigation
 from datetime import date
+from fastapi import Request
+from app.services.audit import create_audit_log
+import hashlib
+import json
+import time
 
 router = APIRouter(prefix="/failures", tags=["Failures"])
 
@@ -208,6 +213,7 @@ def get_failure_detail(
 )
 def start_investigation(
     failure_id: int,
+    request: Request,
     idempotency_key: Annotated[
         str,
         Header(alias="Idempotency-Key", min_length=1, max_length=255),
@@ -215,6 +221,7 @@ def start_investigation(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_roles("developer")),
 ):
+    start_time = time.perf_counter()
     # 1. Check whether this request was already processed
     existing_job = get_job_by_idempotency_key(
         db,
@@ -327,7 +334,34 @@ def start_investigation(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Investigation job could not be dispatched.",
         )
+    # 5. Create audit log
+    audit_arguments = {
+        "failure_id": failure_id,
+        "investigation_id": investigation.id,
+        "job_id": job.id,
+    }
 
+    arguments_hash = hashlib.sha256(
+        json.dumps(
+            audit_arguments,
+            sort_keys=True,
+        ).encode("utf-8")
+    ).hexdigest()
+
+    actor = current_user.username
+    duration_ms = round(
+        (time.perf_counter() - start_time) * 1000
+    )
+
+    create_audit_log(
+        db=db,
+        request_id=request.state.request_id,
+        actor=actor,
+        tool="start_investigation",
+        arguments_hash=arguments_hash,
+        result="success",
+        duration_ms=duration_ms,
+    )
     # 5. Return HTTP 202
     return InvestigationAcceptedResponse(
         failure_id=failure_id,
