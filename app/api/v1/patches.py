@@ -175,6 +175,7 @@ def start_patch_test(
         message="Patch testing job queued successfully.",
     )
 
+
 @router.post(
     "/{patch_id}/decision",
     response_model=PatchDecisionResponse,
@@ -186,6 +187,8 @@ def decide_patch(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_roles("reviewer")),
 ):
+    from app.models import Approval
+
     # 1. Fetch patch
     patch_record = db.get(Patch, patch_id)
 
@@ -217,7 +220,10 @@ def decide_patch(
         )
 
     # 4. Fetch related failure
-    failure = db.get(Failure, investigation.failure_id)
+    failure = db.get(
+        Failure,
+        investigation.failure_id,
+    )
 
     if failure is None:
         raise HTTPException(
@@ -225,9 +231,14 @@ def decide_patch(
             detail="Related failure not found.",
         )
 
-    # 5. Prevent duplicate decisions
-    from app.models import Approval
+    # 5. Verify failure state
+    if failure.status != "waiting_approval":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Failure must be waiting for approval.",
+        )
 
+    # 6. Prevent duplicate decisions
     existing_approval = (
         db.query(Approval)
         .filter(Approval.patch_id == patch_id)
@@ -240,7 +251,7 @@ def decide_patch(
             detail="A decision already exists for this patch.",
         )
 
-    # 6. Save approval decision
+    # 7. Save reviewer decision
     try:
         approval = create_approval(
             db=db,
@@ -250,11 +261,14 @@ def decide_patch(
             reason=request.comment or None,
         )
 
+        # Stage 2: rejection ends the failure workflow.
+        # Approval is recorded, but PR creation belongs
+        # to a later stage.
         if request.decision == "reject":
             transition_failure_status(
-            failure,
-            "rejected",
-        )
+                failure,
+                "rejected",
+            )
 
         db.commit()
         db.refresh(approval)
